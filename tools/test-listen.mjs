@@ -16,12 +16,13 @@ const SR = 48000, N = 16384;
 let seed = 1;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
-function spectrum(midis, { noise = 0.001, gain = 1 } = {}) {
+// levels: per-string gain, in the order of midis (a real strum is uneven)
+function spectrum(midis, { noise = 0.001, gain = 1, levels = [] } = {}) {
   const re = new Float64Array(N), im = new Float64Array(N);
-  for (const midi of midis) {
+  for (const [j, midi] of midis.entries()) {
     const f0 = 440 * 2 ** ((midi - 69 + (rnd() - 0.5) * 0.3) / 12); // ±15 cents
     for (let h = 1; h <= 10; h++) {
-      const amp = (gain * (0.5 + rnd())) / h ** 1.2, ph = rnd() * 6.283;
+      const amp = (gain * (levels[j] ?? 1) * (0.5 + rnd())) / h ** 1.2, ph = rnd() * 6.283;
       for (let i = 0; i < N; i++) re[i] += amp * Math.sin((6.283185 * f0 * h * i) / SR + ph);
     }
   }
@@ -75,6 +76,15 @@ for (const played of names) {
   // a beginner who misses a string still gets there; one who mutes half of it does not
   const v = voicing(played);
   check(hears(spectrum(v.slice(1)), played), `${played} without its lowest string`);
+  // thin strings ring quieter than wound ones, and a beginner's top string quieter still:
+  // the owner's D on a phone mic heard D and A but never the F# on the high E
+  const tapered = v.map((_, j) => 1 - (0.7 * j) / (v.length - 1));
+  tapered[tapered.length - 1] = 0.1; // top string 20 dB down
+  check(hears(spectrum(v, { levels: tapered }), played), `${played} with a quiet top string`);
+  // a single string's overtones (octave, fifth, major third) must not pass for its chord
+  for (const midi of v) {
+    for (const target of names) check(!hears(spectrum([midi]), target), `single string ${midi} heard as ${target}`);
+  }
 }
 for (const target of names) {
   check(!hears(spectrum([55]), target), `single G3 string heard as ${target}`);

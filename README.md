@@ -14,7 +14,10 @@ worker, no manifest, not in the arcade.
 `js/listen.js` folds the spectrum's peaks (75–1400 Hz, 20 dB over the median
 bin, which stands in for the noise floor) into 12 pitch classes, then accepts
 the target chord only if (1) it is the best match of the 24 major and minor
-triads, with overtones modelled, and (2) every note of the triad is present.
+triads, with overtones modelled, and (2) every note of the triad has a peak
+under 450 Hz within 30 dB of the loudest one there. Under 450 Hz is where the
+strings themselves sound; a single string's overtones that would fake a
+triad are above it.
 The match has to hold for 120 ms. The note pills under the diagram light up
 for each pitch class it hears, which tells the player which string is
 missing.
