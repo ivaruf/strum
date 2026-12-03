@@ -28,6 +28,20 @@ note, noise or silence is heard as nothing. That guards the logic, not a real
 guitar through a real mic; the thresholds at the top of `listen.js` are where
 to tune for that.
 
+## The melody's sound
+
+A vibraphone from the Versilian Community Sample Library (CC0, no credit
+needed), played by raea: `tools/audio/melody.tsx` is the score, and
+`sh tools/audio/build.sh` fetches the samples, renders and writes
+`audio/melody.m4a` (the samples and the raw render are git-ignored; the build
+makes them again). The file holds one note per 4.5 s slot, the G major scale
+from D4 to E5, and `js/main.js` plays a note by slicing its slot out of the
+decoded file; any other pitch is the nearest one rate-shifted. If the file
+cannot load, a plain triangle synth plays instead.
+
+VCSL's vibraphone files are named an octave low (D4.wav sounds D5), so the
+score maps each to the note it really sounds.
+
 ## Songs
 
 `js/songs.js`. A tune is a line of tokens: `G4`, `C#5`, `r` (rest), an

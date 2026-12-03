@@ -108,23 +108,63 @@ function audio() {
   if (!ctx) {
     ctx = new AudioContext();
     master = ctx.createGain();
-    master.gain.value = 0.5;
+    master.gain.value = 0.8;
     master.connect(ctx.destination);
+    loadVoice().catch((e) => console.warn('melody voice did not load, the plain synth plays instead:', e));
   }
   ctx.resume();
 }
 
-// A soft plucked voice: a triangle with a quick bloom and a gentle tail.
+// The melody voice is a vibraphone rendered with raea (tools/audio/melody.tsx):
+// SCALE[i] sounds from i × SLOT seconds into audio/melody.m4a, so a note is a
+// slice of one decoded file, and a pitch not in SCALE is the nearest one at a
+// shifted rate. SCALE and SLOT mirror melody.tsx's.
+const SCALE = [62, 64, 66, 67, 69, 71, 72, 74, 76], SLOT = 4.5;
+let voice = null;
+const onsets = [];
+
+async function loadVoice() {
+  const res = await fetch('audio/melody.m4a');
+  if (!res.ok) throw new Error(`audio/melody.m4a: ${res.status}`);
+  const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+  // each note's first sample, not i × SLOT: some decoders keep AAC's priming silence and start the whole file late
+  const x = buf.getChannelData(0), sr = buf.sampleRate;
+  SCALE.forEach((_, i) => {
+    let k = Math.round(i * SLOT * sr);
+    const end = Math.min(x.length, Math.round((i + 1) * SLOT * sr));
+    while (k < end && Math.abs(x[k]) < 1e-3) k++;
+    onsets[i] = k / sr;
+  });
+  voice = buf;
+}
+
 function pluck(midi, t, beats) {
-  const o = ctx.createOscillator(), g = ctx.createGain();
+  const end = t + beats * spb, g = ctx.createGain();
+  g.connect(bus);
+  if (!voice) return synth(midi, t, end, g);
+  let i = 0;
+  for (let j = 1; j < SCALE.length; j++) if (Math.abs(SCALE[j] - midi) < Math.abs(SCALE[i] - midi)) i = j;
+  const src = ctx.createBufferSource();
+  src.buffer = voice;
+  src.playbackRate.value = 2 ** ((midi - SCALE[i]) / 12);
+  // it rings for its written length, then is damped like a bar under the pedal
+  g.gain.setValueAtTime(1, t);
+  g.gain.setTargetAtTime(0, end, 0.1);
+  src.connect(g);
+  src.start(t, onsets[i], (i + 1) * SLOT - onsets[i]);
+  src.stop(end + 0.8);
+}
+
+// The fallback when the file cannot load: a triangle with a quick bloom and a gentle tail.
+function synth(midi, t, end, g) {
+  const o = ctx.createOscillator();
   o.type = 'triangle';
   o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-  const end = t + beats * spb;
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(0.4, t + 0.012);
   g.gain.setTargetAtTime(0.2, t + 0.012, 0.15);
   g.gain.setTargetAtTime(0, end - 0.05, 0.05);
-  o.connect(g).connect(bus);
+  o.connect(g);
   o.start(t);
   o.stop(end + 0.4);
 }
