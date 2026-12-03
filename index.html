@@ -46,8 +46,42 @@
   <main id="start" class="screen">
     <div class="brand"><h1 class="wordmark">Strum</h1></div>
     <p class="tag">The melody plays. You play the chords.<br>It stops at every change and waits until it hears you.</p>
-    <ul id="songs" class="songs"></ul>
+    <button id="tune" class="ghost tune" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v7a3 3 0 0 0 6 0V3M12 13v8"/></svg>
+      Tune your guitar
+    </button>
+    <div id="tabs" class="tabs" role="group" aria-label="Songs by kind"></div>
+    <div id="shelf" class="shelf"></div>
     <p class="note">Strum listens through your microphone to hear the chord. Nothing is recorded or sent anywhere.</p>
+  </main>
+
+  <main id="tuner" class="screen" hidden>
+    <header class="bar">
+      <button id="tuner-back" class="ghost" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+        Back
+      </button>
+      <h2>Tune your guitar</h2>
+      <span></span>
+    </header>
+    <figure id="t-card" class="card t-card">
+      <span id="t-mic" class="mic" data-state="asking" role="img" aria-label="Microphone">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="m4 4 16 16"/></svg>
+      </span>
+      <figcaption id="t-note" class="chord-name">E</figcaption>
+      <!-- the gauge: -50 to +50 cents over 120 degrees; main.js draws the ticks and turns the needle -->
+      <svg id="dial" class="dial idle" viewBox="0 0 240 150" aria-hidden="true">
+        <g id="ticks"></g>
+        <path id="zone" class="zone"/>
+        <text class="flat" x="22" y="116">&#9837;</text>
+        <text class="sharp" x="218" y="116">&#9839;</text>
+        <path id="needle" class="needle" d="M116.5 131 120 38l3.5 93Z"/>
+        <circle class="pivot" cx="120" cy="131" r="8"/>
+      </svg>
+      <p id="t-read" class="t-read" aria-live="polite"></p>
+    </figure>
+    <ol id="pegs" class="pegs" aria-label="Strings"></ol>
+    <p id="t-status" class="status" aria-live="polite"></p>
   </main>
 
   <main id="play" class="screen" hidden>

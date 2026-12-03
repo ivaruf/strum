@@ -9,13 +9,18 @@
 // is heard as no chord at all. Real guitars through real mics are messier;
 // this only guards the logic.
 //
+// Then the tuner's pitch(): each open string, in tune and off by a little or
+// a lot, at both common sample rates, must read within a cent and a half,
+// and never an octave up when the fundamental is weak.
+//
 // Then the songbook: every tune reads, every chord it asks for has a shape,
-// and every note is inside the melody voice that tools/audio/melody.tsx
-// renders, whose numbers must agree with songs.js's VOICE.
+// every song sits in a category that has room for it, and every note is
+// inside the melody voice that tools/audio/melody.tsx renders, whose numbers
+// must agree with songs.js's VOICE.
 
 import { readFileSync } from 'node:fs';
-import { chroma, judge, parseChord } from '../js/listen.js';
-import { SONGS, SHAPES, OPEN_STRINGS, VOICE, parse } from '../js/songs.js';
+import { chroma, judge, parseChord, pitch } from '../js/listen.js';
+import { SONGS, CATEGORIES, SHAPES, OPEN_STRINGS, VOICE, parse } from '../js/songs.js';
 
 const SR = 48000, N = 16384;
 let seed = 1;
@@ -101,6 +106,35 @@ for (const target of names) {
 const silent = new Float32Array(N / 2).fill(-Infinity);
 check(!hears(silent, 'G'), 'digital silence heard as G');
 
+// one plucked string as the microphone hears it: decaying-free partials, slightly random, over noise
+function wave(hz, { sr = SR, fundamental = 1, gain = 0.2, noise = 0.002 } = {}) {
+  const parts = [];
+  for (let h = 1; h <= 10; h++) parts.push([(6.283185307 * hz * h) / sr, (gain * (h === 1 ? fundamental : 1) * (0.5 + rnd())) / h ** 1.2, rnd() * 6.283]);
+  const x = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    let v = noise * (rnd() * 2 - 1);
+    for (const [w, a, ph] of parts) v += a * Math.sin(w * i + ph);
+    x[i] = v;
+  }
+  return x;
+}
+const centsOff = (got, want) => 1200 * Math.log2(got / want);
+for (const sr of [48000, 44100]) {
+  for (const midi of OPEN_STRINGS) {
+    for (const off of [-45, -12, -3, 0, 4, 30]) {
+      const hz = 440 * 2 ** ((midi + off / 100 - 69) / 12), got = pitch(wave(hz, { sr }), sr);
+      check(got && Math.abs(centsOff(got, hz)) < 1.5, `string ${midi} ${off} cents at ${sr} read ${got.toFixed(2)} Hz for ${hz.toFixed(2)}`);
+    }
+  }
+}
+for (const midi of [40, 45]) { // low strings whose octave drowns the fundamental
+  const hz = 440 * 2 ** ((midi - 69) / 12), got = pitch(wave(hz, { fundamental: 0.15 }), SR);
+  check(got && Math.abs(centsOff(got, hz)) < 1.5, `string ${midi} with a weak fundamental read ${got.toFixed(2)} Hz for ${hz.toFixed(2)}`);
+}
+check(pitch(wave(82.41, { gain: 0.0005 }), SR) === 0, 'a string too quiet to tune on still read a pitch');
+check(pitch(wave(0, { gain: 0, noise: 0.05 }), SR) === 0, 'noise read as a pitch');
+check(pitch(new Float32Array(N), SR) === 0, 'silence read as a pitch');
+
 const score = readFileSync(new URL('./audio/melody.tsx', import.meta.url), 'utf8');
 const [, low, high, slot] = /LOW = (\d+), HIGH = (\d+), SLOT = ([\d.]+)/.exec(score) ?? [];
 check(+low === VOICE.low && +high === VOICE.high && +slot === VOICE.slot, `melody.tsx renders ${low}-${high} every ${slot}s, songs.js VOICE says otherwise`);
@@ -111,7 +145,13 @@ for (const s of SONGS) {
     check(chord in SHAPES, `${s.title}: no shape for ${chord}`);
     try { parseChord(chord); } catch { check(false, `${s.title}: listen.js cannot hear ${chord}`); }
   }
+  check(CATEGORIES.some((c) => c.id === s.cat), `${s.title}: no category "${s.cat}"`);
   check(song.lo >= VOICE.low && song.hi <= VOICE.high, `${s.title}: notes ${song.lo}-${song.hi} leave the voice's ${VOICE.low}-${VOICE.high}`);
+}
+
+for (const c of CATEGORIES) {
+  const n = SONGS.filter((s) => s.cat === c.id).length;
+  check(n >= 1 && n <= 8, `${c.title} holds ${n} songs: 1 to 8 fit a sideways phone without scrolling`);
 }
 
 console.log(fails ? `${fails} failed` : 'all good');

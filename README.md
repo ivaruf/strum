@@ -4,11 +4,16 @@ A guitar tutor. The melody plays; you play the chords. At every chord change
 the song stops, shows the shape, and listens through the microphone until it
 hears that chord, then carries on.
 
-Nine songs, easiest first, each bringing a chord or two the ones before it
-did not: G, D, A7, A, E, C, D7, Em, G7, the small F, Am. Four are the tunes
-Norwegian children sing (Ro, ro, ro din båt; Fader Jakob; Lille Petter
-Edderkopp; Glade jul). All traditional or long out of copyright, written
-from memory.
+Seventeen songs in three tabs, Kids, Christmas and Folk, easiest first in
+each, over thirteen chords: G, D, A, E, C, Em, Am, Dm, A7, B7, D7, G7 and
+the small F. Four are the tunes Norwegian children sing (Ro, ro, ro din båt;
+Fader Jakob; Lille Petter Edderkopp; Glade jul). All traditional or long out
+of copyright, written from memory.
+
+A tuner, from the start screen: pluck a string and a needle shows how far it
+is from the nearest of the six, in cents; a string held in tune for half a
+second is ticked off. An out-of-tune guitar is also the likeliest reason a
+well-fingered chord goes unheard, so it is the first thing to try.
 
 **Stage: deployed** (hub CLAUDE.md) at https://gophercloud.games/strum/, and
 listed on the front page under "Øv og lær" (practice and learn) rather than in
@@ -37,6 +42,19 @@ note, noise or silence is heard as nothing. That guards the logic, not a real
 guitar through a real mic; the thresholds at the top of `listen.js` are where
 to tune for that.
 
+## How it hears a string (the tuner)
+
+`pitch()` in `js/listen.js` is YIN: the lag at which the latest 1024 samples
+best match themselves is the period, found between samples by a parabola.
+The spectrum the chords use is far too coarse for this (2.9 Hz bins, where a
+cent at low E is 0.05 Hz). Taking the *first* dip under the threshold rather
+than the deepest is what stops a low E, whose octave is usually louder than
+its fundamental, from reading an octave up. The self-check plays every open
+string in tune and up to 45 cents off, at 48 and 44.1 kHz, and with the
+fundamental 16 dB down, and wants it within 1.5 cents; it reads within 0.02.
+`QUIET` at the top is the level below which nobody is plucking, the number
+to adjust if a real phone mic proves quieter.
+
 ## The melody's sound
 
 A vibraphone from the Versilian Community Sample Library (CC0, no credit
@@ -54,7 +72,9 @@ score maps each to the note it really sounds.
 
 ## Songs
 
-`js/songs.js`. A tune is a line of tokens: `G4`, `C#5`, `r` (rest), an
+`js/songs.js`. Each song has a `cat` from `CATEGORIES` (a tab; at most
+8 songs a tab, or the start screen scrolls on a sideways phone, which the
+self-check holds). A tune is a line of tokens: `G4`, `C#5`, `r` (rest), an
 optional `:beats`, and `[Chord]` where the chord changes. A new chord shape
 goes in `SHAPES` there; the self-check fails on a song whose chord has no
 shape or that `listen.js` cannot hear (major, minor and 7 chords only).

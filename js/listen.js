@@ -17,8 +17,10 @@
 // strongest peak rather than a sum: a chord with two roots and one thin top
 // string otherwise buries that string's note under the roots.
 //
+// pitch() is the tuner's ear: one string's frequency, to a fraction of a cent.
+//
 // Pure functions up top so tools/test-listen.mjs can feed them synthetic
-// spectra in Node; openMic() at the bottom is the only browser part.
+// spectra and waves in Node; openMic() at the bottom is the only browser part.
 
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -112,7 +114,51 @@ export function judge(r, target, heard) {
   return best === target || best + '7' === target;
 }
 
-// Returns a read() that analyses the latest ~0.35 s of microphone input.
+// ---- pitch, for the tuner -----------------------------------------------------
+//
+// YIN (de Cheveigné & Kawahara, 2002): the lag at which the wave best matches
+// a shifted copy of itself is its period. The spectrum above cannot do this:
+// its bins are 2.9 Hz wide and a cent at low E is 0.05 Hz, while a period
+// found to a tenth of a sample is well under a cent. The "first dip under the
+// cut" rule is what keeps a low string whose octave is louder than its
+// fundamental (most low E strings) from reading an octave up.
+
+const YIN_W = 1024;     // samples compared at each lag: more than the longest period looked for
+const YIN_LO_HZ = 60;   // a low E tuned well down still reads
+const YIN_HI_HZ = 1000;
+const YIN_CUT = 0.12;   // the first dip under this is the period; noise does not dip this low
+const QUIET = 0.004;    // RMS under this (about -48 dBFS) is nobody plucking: the tuner's level to tune on a real mic
+const yin = new Float32Array(Math.ceil(96000 / YIN_LO_HZ) + 2);
+
+// x: the latest samples, oldest first. Returns Hz, or 0 for no clear pitch.
+export function pitch(x, sampleRate) {
+  const maxTau = Math.min(yin.length - 2, Math.ceil(sampleRate / YIN_LO_HZ));
+  const minTau = Math.max(2, Math.floor(sampleRate / YIN_HI_HZ));
+  const start = x.length - YIN_W - maxTau - 1; // the newest stretch: what is ringing now
+  if (start < 0) return 0;
+  let e = 0;
+  for (let i = start; i < x.length; i++) e += x[i] * x[i];
+  if (!(Math.sqrt(e / (x.length - start)) >= QUIET)) return 0; // also catches NaN
+  let sum = 0;
+  for (let tau = 1; tau <= maxTau + 1; tau++) {
+    let d = 0;
+    for (let i = start; i < start + YIN_W; i++) {
+      const v = x[i] - x[i + tau];
+      d += v * v;
+    }
+    sum += d;
+    yin[tau] = sum > 0 ? (d * tau) / sum : 1; // difference over its running mean
+  }
+  for (let tau = minTau; tau <= maxTau; tau++) {
+    if (yin[tau] >= YIN_CUT) continue;
+    while (tau < maxTau && yin[tau + 1] < yin[tau]) tau++; // down to the bottom of the dip
+    const a = yin[tau - 1], b = yin[tau], c = yin[tau + 1], den = a - 2 * b + c;
+    return sampleRate / (tau + (den > 0 ? (a - c) / (2 * den) : 0)); // between samples, by a parabola
+  }
+  return 0;
+}
+
+// Returns { chord(), hz() }: the chroma and the pitch of the latest ~0.35 s of microphone input.
 export async function openMic(ctx) {
   // The browser's voice processing is built to remove exactly what we want
   // to hear: noise suppression eats sustained tones, AGC pumps the floor.
@@ -123,9 +169,15 @@ export async function openMic(ctx) {
   an.fftSize = 16384; // ~2.9 Hz bins at 48 kHz; low E and F are 5 Hz apart
   an.smoothingTimeConstant = 0;
   ctx.createMediaStreamSource(stream).connect(an);
-  const db = new Float32Array(an.frequencyBinCount);
-  return () => {
-    an.getFloatFrequencyData(db);
-    return chroma(db, ctx.sampleRate);
+  const db = new Float32Array(an.frequencyBinCount), wave = new Float32Array(an.fftSize);
+  return {
+    chord() {
+      an.getFloatFrequencyData(db);
+      return chroma(db, ctx.sampleRate);
+    },
+    hz() {
+      an.getFloatTimeDomainData(wave);
+      return pitch(wave, ctx.sampleRate);
+    },
   };
 }

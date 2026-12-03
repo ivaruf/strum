@@ -4,15 +4,17 @@
 // scheduled on the AudioContext clock only once its chord has been heard, so
 // "pausing" is simply not having scheduled the next segment yet: there is no
 // transport to stop and nothing to resync.
+//
+// The tuner (bottom of the file) is its own screen on the same microphone.
 
-import { SONGS, SHAPES, OPEN_STRINGS, VOICE, parse } from './songs.js';
+import { SONGS, CATEGORIES, SHAPES, OPEN_STRINGS, VOICE, parse } from './songs.js';
 import { openMic, judge, NOTE_NAMES } from './listen.js';
 
 const $ = (id) => document.getElementById(id);
 const HOLD_MS = 120; // the chord must stay right this long, so one lucky frame of a fumble is not enough
 const NUDGE_MS = 2500; // strumming but not matching this long earns a hint
 
-let ctx, master, bus, readMic = null, micAsked = false, micWhy = '';
+let ctx, master, bus, mic = null, micAsked = false, micWhy = '';
 let tune, song, gi = 0, state = 'idle', raf = 0;
 let segT0 = 0, segB0 = 0, segB1 = 0, spb = 0.6, okSince = 0, wrongSince = 0, doneAt = 0;
 let labels = [];
@@ -20,7 +22,23 @@ const heard = new Array(12).fill(false);
 
 // ---- songbook ---------------------------------------------------------------
 
-const list = $('songs');
+// One tab and one list per category. Every list sits in the same grid cell
+// and only the chosen one is visible, so the shelf is as tall as the longest
+// list and switching tabs moves nothing else on the screen.
+const tabs = $('tabs'), shelf = $('shelf');
+for (const c of CATEGORIES) {
+  tabs.insertAdjacentHTML('beforeend', `<button class="tab" type="button" data-cat="${c.id}" aria-pressed="false">${c.title}</button>`);
+  shelf.insertAdjacentHTML('beforeend', `<ul class="songs" data-cat="${c.id}" aria-label="${c.title} songs"></ul>`);
+}
+function pick(cat) {
+  for (const el of [...tabs.children, ...shelf.children]) {
+    el.classList.toggle('on', el.dataset.cat === cat);
+    if (el.matches('.tab')) el.setAttribute('aria-pressed', el.dataset.cat === cat);
+  }
+}
+tabs.addEventListener('click', (e) => e.target.closest('.tab') && pick(e.target.closest('.tab').dataset.cat));
+pick(CATEGORIES[0].id);
+
 for (const s of SONGS) {
   const p = parse(s);
   const chords = [...new Set(p.gates.map((g) => g.chord))];
@@ -30,7 +48,7 @@ for (const s of SONGS) {
       <span class="chips">${chords.map((c) => `<span class="chip">${c}</span>`).join('')}</span>
     </button>`;
   li.firstElementChild.addEventListener('click', () => begin(s));
-  list.append(li);
+  shelf.querySelector(`[data-cat="${s.cat}"]`).append(li);
 }
 
 // ---- chord diagrams ---------------------------------------------------------
@@ -158,17 +176,21 @@ function progress() {
   $('progress').textContent = `${gi} / ${song.gates.length}`;
 }
 
-// The song opens at once and the microphone is asked for from there: the
-// permission prompt can sit unanswered for as long as the player likes, and
-// a tap that seems to do nothing gets tapped again.
+// The song (or the tuner) opens at once and the microphone is asked for from
+// there: the permission prompt can sit unanswered for as long as the player
+// likes, and a tap that seems to do nothing gets tapped again.
 function begin(s) {
   audio();
-  const askMic = !readMic && !micAsked;
-  if (askMic) { micAsked = true; micWhy = ''; } // before start(), whose first status reads it
+  wantMic(); // before start(), whose first status reads micAsked
   start(s);
-  if (!askMic) return;
+}
+
+function wantMic() {
+  if (mic || micAsked) return;
+  micAsked = true;
+  micWhy = '';
   openMic(ctx)
-    .then((read) => { readMic = read; })
+    .then((m) => { mic = m; })
     .catch((e) => {
       console.warn('no microphone, Skip it is:', e);
       // browsers hide the microphone entirely from plain-http pages that are not localhost
@@ -180,13 +202,21 @@ function begin(s) {
     .finally(() => { micAsked = false; if (state === 'wait') status(ask()); });
 }
 
+// The badge on a card says whether Strum can hear; returns on, asking or off.
+function micBadge(el) {
+  const st = mic ? 'on' : micAsked ? 'asking' : 'off';
+  if (el.dataset.state !== st) {
+    el.dataset.state = st;
+    el.title = { on: 'Listening', asking: 'Waiting for microphone permission', off: `Not listening: ${micWhy}` }[st];
+  }
+  return st;
+}
+
 function ask() {
   const chord = song.gates[gi].chord;
-  const mic = readMic ? 'on' : micAsked ? 'asking' : 'off';
-  $('mic').dataset.state = mic;
-  $('mic').title = { on: 'Listening', asking: 'Waiting for microphone permission', off: `Not listening: ${micWhy}` }[mic];
-  return mic === 'on' ? `Listening: strum ${chord}`
-    : mic === 'asking' ? 'Allow the microphone so Strum can hear you'
+  const st = micBadge($('mic'));
+  return st === 'on' ? `Listening: strum ${chord}`
+    : st === 'asking' ? 'Allow the microphone so Strum can hear you'
     : `Not listening (${micWhy}). Play ${chord}, then tap Skip`;
 }
 
@@ -260,8 +290,8 @@ function finish() {
 
 function frame(now) {
   raf = requestAnimationFrame(frame);
-  if (state === 'wait' && readMic) {
-    const r = readMic();
+  if (state === 'wait' && mic) {
+    const r = mic.chord();
     const chord = song.gates[gi].chord;
     const ok = judge(r, chord, heard);
     $('card').style.setProperty('--lvl', Math.min(1, r.level / 50));
@@ -359,8 +389,114 @@ $('skip').addEventListener('click', accept);
 $('back').addEventListener('click', leave);
 $('to-songs').addEventListener('click', leave);
 $('again').addEventListener('click', () => start(tune));
+$('tune').addEventListener('click', openTuner);
+$('tuner-back').addEventListener('click', closeTuner);
 addEventListener('keydown', (e) => {
-  if (e.repeat || $('play').hidden) return;
+  if (e.repeat) return;
+  if (!$('tuner').hidden) {
+    if (e.code === 'Escape') { e.preventDefault(); closeTuner(); }
+    return;
+  }
+  if ($('play').hidden) return;
   if (e.code === 'Escape') { e.preventDefault(); leave(); }
   else if (e.code === 'Space' && state === 'wait') { e.preventDefault(); accept(); }
 });
+
+// ---- the tuner --------------------------------------------------------------
+//
+// Pluck a string and the needle shows how far it is from the nearest of the
+// six open strings (standard tuning: they are a fourth or a third apart, so a
+// string up to two semitones off still finds its own). A string held in tune
+// for a moment is ticked off; the next one to pluck is named underneath.
+
+const STRING_NAMES = ['low E', 'A', 'D', 'G', 'B', 'high E'];
+const IN_TUNE = 5;     // cents either way: closer than most ears can tell inside a chord
+const SETTLE_MS = 500; // held in tune this long and the string is ticked off
+const SILENT_MS = 350; // no pitch for this long and the needle rests
+const DEG = 1.2;       // degrees of needle per cent: ±50 cents is ±60 degrees
+const tuned = new Array(6).fill(false);
+let tString = 0, tCents = 0, tSince = 0, tHeard = -1e9;
+
+const pegs = $('pegs');
+for (let s = 0; s < 6; s++) {
+  pegs.insertAdjacentHTML('beforeend', `<li class="peg" aria-label="${STRING_NAMES[s]} string">${s === 5 ? 'e' : NOTE_NAMES[OPEN_STRINGS[s] % 12]}</li>`);
+}
+
+// the gauge's face, around the needle's pivot
+{
+  const at = (deg, r) => [120 + r * Math.sin((deg * Math.PI) / 180), 131 - r * Math.cos((deg * Math.PI) / 180)].map((v) => v.toFixed(2)).join(' ');
+  let ticks = '';
+  for (let c = -50; c <= 50; c += 5) {
+    const inner = c === 0 ? 76 : c % 25 === 0 ? 84 : c % 10 === 0 ? 88 : 93;
+    ticks += `<path class="tick${c % 10 === 0 ? ' major' : ''}" d="M${at(c * DEG, 100)}L${at(c * DEG, inner)}"/>`;
+  }
+  $('ticks').innerHTML = ticks;
+  $('zone').setAttribute('d', `M${at(-IN_TUNE * DEG, 106)}A106 106 0 0 1 ${at(IN_TUNE * DEG, 106)}`);
+}
+
+function openTuner() {
+  audio();
+  wantMic();
+  tuned.fill(false); // strings drift: every visit starts afresh
+  tHeard = -1e9;
+  for (const el of pegs.children) el.classList.remove('tuned', 'now');
+  $('start').hidden = true;
+  $('tuner').hidden = false;
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(tunerFrame);
+}
+
+function closeTuner() {
+  cancelAnimationFrame(raf);
+  $('tuner').hidden = true;
+  $('start').hidden = false;
+  $('tune').focus();
+}
+
+const Cap = (t) => t[0].toUpperCase() + t.slice(1);
+
+function say(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function tunerFrame(now) {
+  raf = requestAnimationFrame(tunerFrame);
+  const st = micBadge($('t-mic'));
+  const hz = mic ? mic.hz() : 0;
+  if (hz) {
+    const midi = 69 + 12 * Math.log2(hz / 440);
+    let s = 0;
+    for (let i = 1; i < 6; i++) if (Math.abs(midi - OPEN_STRINGS[i]) < Math.abs(midi - OPEN_STRINGS[s])) s = i;
+    const cents = (midi - OPEN_STRINGS[s]) * 100;
+    const same = s === tString && now - tHeard < SILENT_MS;
+    tCents = same ? tCents + (cents - tCents) * 0.3 : cents; // steadies the needle without lagging a turned peg
+    if (!same) tSince = 0;
+    tString = s;
+    tHeard = now;
+    if (Math.abs(tCents) > IN_TUNE) tSince = 0;
+    else if (!tSince) tSince = now;
+    else if (now - tSince >= SETTLE_MS && !tuned[s]) {
+      tuned[s] = true;
+      pegs.children[s].classList.add('tuned');
+      pegs.children[s].setAttribute('aria-label', `${STRING_NAMES[s]} string, in tune`);
+    }
+  }
+  const live = now - tHeard < SILENT_MS;
+  const ok = live && Math.abs(tCents) <= IN_TUNE;
+  const next = tuned.indexOf(false);
+  const shown = live || next < 0 ? tString : next;
+  say($('t-note'), NOTE_NAMES[OPEN_STRINGS[shown] % 12]);
+  $('dial').classList.toggle('idle', !live);
+  $('needle').setAttribute('transform', `rotate(${live ? Math.max(-50, Math.min(50, tCents)) * DEG : 0} 120 131)`);
+  $('t-card').style.setProperty('--lvl', ok ? 1 : 0);
+  $('t-card').classList.toggle('ok', ok);
+  for (let i = 0; i < 6; i++) pegs.children[i].classList.toggle('now', i === shown && (live || next >= 0));
+  const c = Math.round(Math.abs(tCents));
+  say($('t-read'), !live ? '' : ok ? 'In tune' : tCents < 0 ? `Too low, tighten · ${c}¢` : `Too high, loosen · ${c}¢`);
+  say($('t-status'),
+    st === 'asking' ? 'Allow the microphone so Strum can hear you'
+      : st === 'off' ? `Not listening (${micWhy})`
+      : next < 0 ? 'All six in tune. Pick a song!'
+      : live ? (ok ? `${Cap(STRING_NAMES[tString])} string is in tune` : `${Cap(STRING_NAMES[tString])} string: turn its peg slowly while it rings`)
+      : `Pluck the ${STRING_NAMES[next]} string`);
+}
