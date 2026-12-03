@@ -408,6 +408,7 @@ kbd {
 
 #tuner {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* the screen's width, never the content's: the pegs must not widen it */
   grid-template-rows: auto 1fr auto auto auto 1.4fr; /* card, pegs and words as one group, a little above centre */
   grid-template-areas: "bar" "." "dial" "pegs" "status" ".";
   gap: 16px;
@@ -440,7 +441,9 @@ kbd {
 .pegs {
   grid-area: pegs;
   display: flex;
-  gap: 10px;
+  justify-content: center;
+  gap: min(10px, 2vw);
+  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -448,8 +451,9 @@ kbd {
 .peg {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  flex: 0 1 46px; /* shrinks on a narrow phone rather than pushing off the side */
+  aspect-ratio: 1;
+  min-width: 0;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #75513a, #2c170d 70%);
   color: var(--amber);
