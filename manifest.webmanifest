@@ -1,0 +1,17 @@
+{
+  "name": "Strum — Play the chords to the melody",
+  "short_name": "Strum",
+  "description": "A guitar tutor. The melody plays and you play the chords: at every chord change it stops, shows the shape and listens through the microphone until it hears it. Nine songs, easiest first, four of them Norwegian children's songs.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1b120d",
+  "background_color": "#1b120d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

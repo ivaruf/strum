@@ -10,8 +10,12 @@ Norwegian children sing (Ro, ro, ro din båt; Fader Jakob; Lille Petter
 Edderkopp; Glade jul). All traditional or long out of copyright, written
 from memory.
 
-**Stage: in development** (hub CLAUDE.md). Local only: no repo, no service
-worker, no manifest, not in the arcade.
+**Stage: deployed** (hub CLAUDE.md) at https://gophercloud.games/strum/, and
+listed on the front page under "Øv og lær" (practice and learn) rather than in
+the arcade: it is a tutor, not a game. English only so far. No service worker
+yet, so it needs the network and every visit runs the latest push.
+
+Icons: `python3 tools/make-icons.py` draws them (the motif is in its header).
 
 ## How it hears a chord
 
