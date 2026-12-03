@@ -242,6 +242,33 @@ kbd {
     0 0 calc(8px + var(--lvl) * 40px) calc(var(--lvl) * 6px) rgba(126, 224, 160, calc(var(--lvl) * 0.75));
 }
 .card.hit { animation: hit 0.45s ease-out; }
+
+/* the microphone badge: green and swelling with the input level while it
+   listens, struck through when it cannot */
+.card { position: relative; }
+.mic {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #3a2a1c;
+  color: #cdb89c;
+}
+.mic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.mic .slash { display: none; }
+.mic[data-state="on"] {
+  background: #1f5a37;
+  color: var(--heard);
+  box-shadow: 0 0 0 calc(2px + var(--lvl) * 9px) rgba(126, 224, 160, 0.35);
+}
+.mic[data-state="asking"] { animation: blink 1.2s ease-in-out infinite; }
+.mic[data-state="off"] { background: #5a2a20; color: #f0b3a3; }
+.mic[data-state="off"] .slash { display: inline; }
+@keyframes blink { 50% { opacity: 0.4; } }
 @keyframes hit {
   0% { scale: 1; box-shadow: 0 0 0 0 rgba(126, 224, 160, 0.9), 0 4px 0 #8f6a3c; }
   30% { scale: 1.05; box-shadow: 0 0 0 14px rgba(126, 224, 160, 0.35), 0 4px 0 #8f6a3c; }
@@ -290,6 +317,7 @@ kbd {
   grid-area: status;
   margin: 0;
   min-height: 1.4em;
+  text-wrap: balance;
   font-size: 18px;
   font-weight: 700;
   text-align: center;

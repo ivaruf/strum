@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const HOLD_MS = 120; // the chord must stay right this long, so one lucky frame of a fumble is not enough
 const NUDGE_MS = 2500; // strumming but not matching this long earns a hint
 
-let ctx, master, bus, readMic = null, micAsked = false;
+let ctx, master, bus, readMic = null, micAsked = false, micWhy = '';
 let tune, song, gi = 0, state = 'idle', raf = 0;
 let segT0 = 0, segB0 = 0, segB1 = 0, spb = 0.6, okSince = 0, wrongSince = 0, doneAt = 0;
 let labels = [];
@@ -144,18 +144,31 @@ function progress() {
 // a tap that seems to do nothing gets tapped again.
 function begin(s) {
   audio();
+  const askMic = !readMic && !micAsked;
+  if (askMic) { micAsked = true; micWhy = ''; } // before start(), whose first status reads it
   start(s);
-  if (readMic || micAsked) return;
-  micAsked = true;
+  if (!askMic) return;
   openMic(ctx)
     .then((read) => { readMic = read; })
-    .catch((e) => console.warn('no microphone, Skip it is:', e))
+    .catch((e) => {
+      console.warn('no microphone, Skip it is:', e);
+      // browsers hide the microphone entirely from plain-http pages that are not localhost
+      micWhy = !isSecureContext ? 'it needs an https address'
+        : e.name === 'NotAllowedError' ? 'it is blocked in the browser settings'
+        : e.name === 'NotFoundError' ? 'no microphone was found'
+        : 'the microphone could not start';
+    })
     .finally(() => { micAsked = false; if (state === 'wait') status(ask()); });
 }
 
 function ask() {
   const chord = song.gates[gi].chord;
-  return readMic ? `Strum ${chord}` : micAsked ? 'Allow the microphone so Strum can hear you' : `Play ${chord}, then tap Skip`;
+  const mic = readMic ? 'on' : micAsked ? 'asking' : 'off';
+  $('mic').dataset.state = mic;
+  $('mic').title = { on: 'Listening', asking: 'Waiting for microphone permission', off: `Not listening: ${micWhy}` }[mic];
+  return mic === 'on' ? `Listening: strum ${chord}`
+    : mic === 'asking' ? 'Allow the microphone so Strum can hear you'
+    : `Not listening (${micWhy}). Play ${chord}, then tap Skip`;
 }
 
 function start(s) {
