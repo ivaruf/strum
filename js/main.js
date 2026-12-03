@@ -5,7 +5,7 @@
 // "pausing" is simply not having scheduled the next segment yet: there is no
 // transport to stop and nothing to resync.
 
-import { SONGS, SHAPES, OPEN_STRINGS } from './songs.js';
+import { SONGS, SHAPES, OPEN_STRINGS, VOICE, parse } from './songs.js';
 import { openMic, judge, NOTE_NAMES } from './listen.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,25 +20,6 @@ const heard = new Array(12).fill(false);
 
 // ---- songbook ---------------------------------------------------------------
 
-function parse(s) {
-  const notes = [], gates = [];
-  let beat = 0, chord = null, lo = 127, hi = 0;
-  for (const tok of s.tune.split(/\s+/)) {
-    if (!tok || tok === '|') continue;
-    const m = /^(?:\[(\w+)\])?(r|[A-G]#?\d)(?::([\d.]+))?$/.exec(tok);
-    if (!m) throw new Error(`${s.title}: cannot read "${tok}"`);
-    if (m[1] && m[1] !== chord) gates.push({ beat, chord: (chord = m[1]) });
-    const dur = m[3] ? +m[3] : 1;
-    if (m[2] !== 'r') {
-      const midi = NOTE_NAMES.indexOf(m[2].slice(0, -1)) + 12 * (+m[2].slice(-1) + 1);
-      notes.push({ beat, dur, midi });
-      lo = Math.min(lo, midi); hi = Math.max(hi, midi);
-    }
-    beat += dur;
-  }
-  return { ...s, notes, gates, beats: beat, lo, hi };
-}
-
 const list = $('songs');
 for (const s of SONGS) {
   const p = parse(s);
@@ -47,7 +28,6 @@ for (const s of SONGS) {
   li.innerHTML = `<button class="song" id="song-${s.id}" type="button">
       <span class="song-title">${s.title}</span>
       <span class="chips">${chords.map((c) => `<span class="chip">${c}</span>`).join('')}</span>
-      <span class="count">${p.gates.length} chords to play</span>
     </button>`;
   li.firstElementChild.addEventListener('click', () => begin(s));
   list.append(li);
@@ -116,10 +96,10 @@ function audio() {
 }
 
 // The melody voice is a vibraphone rendered with raea (tools/audio/melody.tsx):
-// SCALE[i] sounds from i × SLOT seconds into audio/melody.m4a, so a note is a
-// slice of one decoded file, and a pitch not in SCALE is the nearest one at a
-// shifted rate. SCALE and SLOT mirror melody.tsx's.
-const SCALE = [62, 64, 66, 67, 69, 71, 72, 74, 76], SLOT = 4.5;
+// every semitone from VOICE.low, note i sounding from i × VOICE.slot seconds
+// into audio/melody.m4a, so a note is a slice of one decoded file. A pitch
+// outside the range is the nearest end at a shifted rate.
+const SLOT = VOICE.slot, NOTES = VOICE.high - VOICE.low + 1;
 let voice = null;
 const onsets = [];
 
@@ -129,12 +109,12 @@ async function loadVoice() {
   const buf = await ctx.decodeAudioData(await res.arrayBuffer());
   // each note's first sample, not i × SLOT: some decoders keep AAC's priming silence and start the whole file late
   const x = buf.getChannelData(0), sr = buf.sampleRate;
-  SCALE.forEach((_, i) => {
+  for (let i = 0; i < NOTES; i++) {
     let k = Math.round(i * SLOT * sr);
     const end = Math.min(x.length, Math.round((i + 1) * SLOT * sr));
     while (k < end && Math.abs(x[k]) < 1e-3) k++;
     onsets[i] = k / sr;
-  });
+  }
   voice = buf;
 }
 
@@ -142,11 +122,10 @@ function pluck(midi, t, beats) {
   const end = t + beats * spb, g = ctx.createGain();
   g.connect(bus);
   if (!voice) return synth(midi, t, end, g);
-  let i = 0;
-  for (let j = 1; j < SCALE.length; j++) if (Math.abs(SCALE[j] - midi) < Math.abs(SCALE[i] - midi)) i = j;
+  const i = Math.max(0, Math.min(NOTES - 1, midi - VOICE.low));
   const src = ctx.createBufferSource();
   src.buffer = voice;
-  src.playbackRate.value = 2 ** ((midi - SCALE[i]) / 12);
+  src.playbackRate.value = 2 ** ((midi - VOICE.low - i) / 12);
   // it rings for its written length, then is damped like a bar under the pedal
   g.gain.setValueAtTime(1, t);
   g.gain.setTargetAtTime(0, end, 0.1);

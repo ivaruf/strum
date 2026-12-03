@@ -36,5 +36,5 @@ fi
 
 mkdir -p out ../../audio
 raea render melody.tsx -o out/melody.wav | grep -E "raea render:|out/"
-ffmpeg -hide_banner -nostdin -loglevel error -y -i out/melody.wav -ac 1 -ar 48000 -c:a aac -b:a 64k -movflags +faststart ../../audio/melody.m4a
+ffmpeg -hide_banner -nostdin -loglevel error -y -i out/melody.wav -ac 1 -ar 48000 -c:a aac -b:a 48k -movflags +faststart ../../audio/melody.m4a
 ls -l ../../audio/melody.m4a | awk '{ printf "audio/melody.m4a: %d KB\n", $5 / 1024 }'

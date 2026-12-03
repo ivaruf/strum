@@ -8,9 +8,14 @@
 // as none of the others, and a single string, a melody note or plain noise
 // is heard as no chord at all. Real guitars through real mics are messier;
 // this only guards the logic.
+//
+// Then the songbook: every tune reads, every chord it asks for has a shape,
+// and every note is inside the melody voice that tools/audio/melody.tsx
+// renders, whose numbers must agree with songs.js's VOICE.
 
-import { chroma, judge } from '../js/listen.js';
-import { SHAPES, OPEN_STRINGS } from '../js/songs.js';
+import { readFileSync } from 'node:fs';
+import { chroma, judge, parseChord } from '../js/listen.js';
+import { SONGS, SHAPES, OPEN_STRINGS, VOICE, parse } from '../js/songs.js';
 
 const SR = 48000, N = 16384;
 let seed = 1;
@@ -70,12 +75,14 @@ for (const played of names) {
   for (let take = 0; take < 3; take++) {
     const db = spectrum(voicing(played), { gain: [1, 0.05, 0.01][take] });
     for (const target of names) {
+      if (played === target + '7') continue; // A7 holds all of A: either answer is fair
       check(hears(db, target) === (target === played), `played ${played} (take ${take}), asked for ${target}`);
     }
   }
-  // a beginner who misses a string still gets there; one who mutes half of it does not
+  // a beginner who misses the lowest string still gets there, unless it was the only root (A7, D7)
   const v = voicing(played);
-  check(hears(spectrum(v.slice(1)), played), `${played} without its lowest string`);
+  const rootStays = v.slice(1).some((m) => m % 12 === v[0] % 12);
+  check(hears(spectrum(v.slice(1)), played) === rootStays, `${played} without its lowest string`);
   // thin strings ring quieter than wound ones, and a beginner's top string quieter still:
   // the owner's D on a phone mic heard D and A but never the F# on the high E
   const tapered = v.map((_, j) => 1 - (0.7 * j) / (v.length - 1));
@@ -93,6 +100,19 @@ for (const target of names) {
 }
 const silent = new Float32Array(N / 2).fill(-Infinity);
 check(!hears(silent, 'G'), 'digital silence heard as G');
+
+const score = readFileSync(new URL('./audio/melody.tsx', import.meta.url), 'utf8');
+const [, low, high, slot] = /LOW = (\d+), HIGH = (\d+), SLOT = ([\d.]+)/.exec(score) ?? [];
+check(+low === VOICE.low && +high === VOICE.high && +slot === VOICE.slot, `melody.tsx renders ${low}-${high} every ${slot}s, songs.js VOICE says otherwise`);
+for (const s of SONGS) {
+  let song;
+  try { song = parse(s); } catch (e) { check(false, e.message); continue; }
+  for (const { chord } of song.gates) {
+    check(chord in SHAPES, `${s.title}: no shape for ${chord}`);
+    try { parseChord(chord); } catch { check(false, `${s.title}: listen.js cannot hear ${chord}`); }
+  }
+  check(song.lo >= VOICE.low && song.hi <= VOICE.high, `${s.title}: notes ${song.lo}-${song.hi} leave the voice's ${VOICE.low}-${VOICE.high}`);
+}
 
 console.log(fails ? `${fails} failed` : 'all good');
 process.exit(fails ? 1 : 0);

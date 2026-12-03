@@ -4,13 +4,16 @@
 // an unknown chord: it only has to answer "is that G?". It folds the
 // spectrum's peaks into 12 pitch classes (a chroma vector) and then asks two
 // things:
-//   1. of the 24 major and minor triads, is the target the closest match?
-//   2. is every note of the chord actually there?
+//   1. of the 36 major, minor and dominant seventh chords, is the target the
+//      closest match? (a seventh chord may also come out as its own triad)
+//   2. is every note of the chord actually there? (A7's G too, so a plain A
+//      is not taken for it)
 // The second is what stops one plucked G string from passing as a G chord:
 // a single string's overtones (octave, fifth, major third) are a major triad.
 // So presence is judged only where the strings themselves sound (every
-// fretted note of these open chords is under 450 Hz, while the overtone that
-// fakes a third is the 5th, two octaves up), and per note by its own
+// fretted note of these open chords is under 400 Hz, while the overtone that
+// fakes a third is the 5th, two octaves up: low E's is G# at 412 Hz, which
+// would make one open string an E chord), and per note by its own
 // strongest peak rather than a sum: a chord with two roots and one thin top
 // string otherwise buries that string's note under the roots.
 //
@@ -23,23 +26,25 @@ const LO_HZ = 75;     // just under low E (82 Hz)
 const HI_HZ = 1400;   // above this it is mostly overtones and pick noise
 const PEAK_DB = 20;   // a peak counts this far above the band's median, which is the noise floor
 const LOUD_DB = 30;   // and the loudest must stand this far above it, or nobody strummed
-const FUND_HZ = 450;  // top of the band where chord tones are looked for: high E at the 5th fret is 440
-const PRESENT_DB = 30; // a chord tone is "heard" this close to the loudest peak in that band; the 450 Hz band, not this, is what keeps single strings out
+const FUND_HZ = 400;  // top of the band where chord tones are looked for: G's high G is 392, low E's 5th overtone 412
+const PRESENT_DB = 30; // a chord tone is "heard" this close to the loudest peak in that band; the 400 Hz band, not this, is what keeps single strings out
 
 // Overtones of one plucked string as [semitones above the note, weight]:
 // harmonics 1–6 are the note, octave, fifth, two octaves, major third, fifth.
 const HARMONICS = [[0, 1], [0, 0.5], [7, 0.33], [0, 0.25], [4, 0.2], [7, 0.17]];
 
+// The chord's pitch classes: root, third, fifth, and the flat seventh of a 7 chord.
 export function parseChord(name) {
-  const m = /^([A-G]#?)(m?)$/.exec(name);
+  const m = /^([A-G]#?)(m?)(7?)$/.exec(name);
   if (!m) throw new Error(`unknown chord ${name}`);
   const root = NOTE_NAMES.indexOf(m[1]);
-  return [0, m[2] ? 3 : 4, 7].map((iv) => (root + iv) % 12);
+  return [0, m[2] ? 3 : 4, 7, ...(m[3] ? [10] : [])].map((iv) => (root + iv) % 12);
 }
 
 const TEMPLATES = [];
 for (const root of NOTE_NAMES) {
-  for (const q of ['', 'm']) {
+  // the sevenths are here because without them D7's C, with its F# quiet, reads as A minor
+  for (const q of ['', 'm', '7']) {
     const t = new Float32Array(12);
     for (const pc of parseChord(root + q)) for (const [off, w] of HARMONICS) t[(pc + off) % 12] += w;
     const len = Math.hypot(...t);
@@ -103,7 +108,8 @@ export function judge(r, target, heard) {
     for (let i = 0; i < 12; i++) s += ch[i] * t[i];
     if (s > bestScore) { bestScore = s; best = name; }
   }
-  return best === target;
+  // a seventh chord whose 7th is weak may match its plain triad best; step 2 has already heard the 7th
+  return best === target || best + '7' === target;
 }
 
 // Returns a read() that analyses the latest ~0.35 s of microphone input.
