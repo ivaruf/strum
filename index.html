@@ -11,6 +11,8 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="css/style.css">
   <script type="module" src="js/main.js"></script>
+  <!-- A new version is taken on open, not on the visit after (arcade/update-on-open.js, hub §3). -->
+  <script src="../arcade/update-on-open.js" defer data-handled="optional"></script>
 </head>
 <body>
   <!-- paint shared by every chord diagram (main.js draws them) -->
@@ -52,7 +54,8 @@
     </button>
     <div id="tabs" class="tabs" role="group" aria-label="Songs by kind"></div>
     <div id="shelf" class="shelf"></div>
-    <p class="note">Strum listens through your microphone to hear the chord. Nothing is recorded or sent anywhere.</p>
+    <p class="note">Strum listens through your microphone to hear the chord. Nothing is recorded or sent anywhere.<span id="version" class="version"></span></p>
+    <button id="update" class="primary update" type="button" hidden>Update ready</button>
   </main>
 
   <main id="tuner" class="screen" hidden>

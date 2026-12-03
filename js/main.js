@@ -500,3 +500,52 @@ function tunerFrame(now) {
       : live ? (ok ? `${Cap(STRING_NAMES[tString])} string is in tune` : `${Cap(STRING_NAMES[tString])} string: turn its peg slowly while it rings`)
       : `Pluck the ${STRING_NAMES[next]} string`);
 }
+
+// ---- updates (sw.js says how they work) --------------------------------------
+//
+// An update waiting when Strum opens is taken by ../arcade/update-on-open.js.
+// One found later (an installed app is often resumed rather than reopened, so
+// this also asks whenever it comes back to the foreground) is offered on the
+// start screen, and only a tap there reloads: never in the middle of a song.
+
+let swReg = null, updateAsked = false;
+
+function swVersion(worker) {
+  return new Promise((resolve) => {
+    if (!worker) return resolve(null);
+    const ch = new MessageChannel();
+    const bail = setTimeout(() => resolve(null), 1500);
+    ch.port1.onmessage = (e) => { clearTimeout(bail); resolve(e.data?.version || null); };
+    worker.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+  });
+}
+
+function offerUpdate() {
+  if (swReg?.waiting && navigator.serviceWorker.controller) $('update').hidden = false;
+}
+
+$('update').addEventListener('click', () => {
+  updateAsked = true;
+  $('update').textContent = 'Updating…';
+  swReg?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+  setTimeout(() => location.reload(), 3000); // controllerchange does not always come (hub §3)
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      swReg = reg;
+      reg.update().catch(() => {});
+      offerUpdate();
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => { if (w.state === 'installed') offerUpdate(); });
+      });
+    })
+    .catch(() => {}); // offline or unsupported: Strum runs fine without it
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) swReg?.update().catch(() => {});
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateAsked) location.reload(); });
+  swVersion(navigator.serviceWorker.controller).then((v) => { if (v) $('version').textContent = ` Strum ${v}.`; });
+}
